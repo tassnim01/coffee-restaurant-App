@@ -1,0 +1,74 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow update: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /settings/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/counters {
+      allow read: if signedIn();
+      allow write: if signedIn();
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow create: if signedIn();
+      allow read: if signedIn()
+        && (isAdmin()
+          || resource.data.userId == request.auth.uid
+          || (resource.data.userId == null
+            && (resource.data.clientName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+              || resource.data.clientPhone == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.phone)));
+      allow update, delete: if isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.productId is string
+        && request.resource.data.userName is string
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.comment is string
+        && request.resource.data.photoUrl is string;
+      allow update, delete: if isAdmin();
+    }
+
+    match /clients/{clientId} {
+      allow read: if signedIn() && (isAdmin() || request.auth.uid == clientId);
+      allow create: if signedIn() && request.auth.uid == clientId;
+      allow update: if signedIn() && (isAdmin() || request.auth.uid == clientId);
+      allow delete: if signedIn() && request.auth.uid == clientId;
+    }
+  }
+}
